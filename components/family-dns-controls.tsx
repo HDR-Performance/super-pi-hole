@@ -477,11 +477,14 @@ function FamilyEditor({
                 onClick={() =>
                   update({
                     ...profile,
-                    blocked: socialServices.map((s) => s.id),
+                    blocked: [...new Set([
+                      ...profile.blocked,
+                      ...socialServices.filter((s) => s.id !== 'imessage').map((s) => s.id),
+                    ])],
                   })
                 }
               >
-                Block all listed platforms
+                Block social platforms (excludes iMessage)
               </Button>
               <Button
                 variant="outline"
@@ -504,14 +507,15 @@ function FamilyEditor({
                       id={'social-' + s.id}
                       disabled={locked}
                       checked={profile.blocked.includes(s.id)}
-                      onCheckedChange={(block) =>
+                      onCheckedChange={(block) => {
+                        if (block && s.id === 'imessage' && !window.confirm(s.warning + ' Select this shared Apple Push block for this family group?')) return;
                         update({
                           ...profile,
                           blocked: block
                             ? [...profile.blocked, s.id]
                             : profile.blocked.filter((id) => id !== s.id),
-                        })
-                      }
+                        });
+                      }}
                     />
                     <label htmlFor={'social-' + s.id}>
                       <strong>{s.name}</strong>
@@ -726,14 +730,15 @@ function ScheduleEditor({
           <label className="sph-check" key={p.id}>
             <Checkbox
               checked={s.services.includes(p.id)}
-              onCheckedChange={(v) =>
+              onCheckedChange={(v) => {
+                if (v && p.id === 'imessage' && !window.confirm(p.warning + ' Include this shared Apple Push block in this schedule?')) return;
                 update({
                   ...s,
                   services: v
                     ? [...s.services, p.id]
                     : s.services.filter((id) => id !== p.id),
-                })
-              }
+                });
+              }}
             />
             {p.name}
           </label>

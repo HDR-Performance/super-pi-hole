@@ -25,7 +25,7 @@ RUN apk add --no-cache nodejs bash bash-completion bind-tools binutils coreutils
 LABEL org.opencontainers.image.title="Super Pi Hole" \
       org.opencontainers.image.description="Integrated, source-pinned Pi-hole DNS and Super Pi Hole controller" \
       org.opencontainers.image.licenses="MIT AND EUPL-1.2 AND GPL-2.0-or-later" \
-      org.opencontainers.image.version="0.4.3-test" \
+      org.opencontainers.image.version="0.4.4-test" \
       org.opencontainers.image.source="https://github.com/HDR-Performance/super-pi-hole"
 COPY vendor/pi-hole/core /etc/.pihole
 COPY vendor/pi-hole/web /var/www/html/admin
@@ -41,6 +41,7 @@ RUN mkdir -p /opt/pihole /etc/pihole /etc/dnsmasq.d /var/log/pihole /var/lib/log
     && sed -i '/updatechecker/d' /crontab.txt \
     && chown 568:568 /data && chmod 700 /data
 WORKDIR /app
+COPY --from=build /src/package.json ./package.json
 COPY --from=build /src/standalone-dist ./standalone-dist
 COPY --from=build /src/server ./server
 COPY --from=build /src/lib ./lib

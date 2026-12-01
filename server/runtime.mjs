@@ -11,6 +11,7 @@ import { createPiholeClient, createLiveMiddleware, fail, json, readJson } from '
 import { createLanCacheIntegration } from './lancache-integration.mjs';
 
 const derive = promisify(scrypt);
+const appVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 export function secret(env, name) {
   if (env[name + '_FILE']) return readFileSync(env[name + '_FILE'], 'utf8').trim();
   return env[name] ?? '';
@@ -31,7 +32,11 @@ export function createRuntime({ publicOrigin, password, dataPath, staticDir, pih
   const poll = () => { void Promise.allSettled([family.tick(), family.checkHealth()]).then((results) => { if (results.some((r) => r.status === 'rejected')) console.error('Notification/control background check failed; inspect local storage and service logs.'); }); };
   const familyTimer = setInterval(poll, 30000);
   familyTimer.unref();
-  queueMicrotask(poll);
+  // Let health/static requests become available before the first storage-backed
+  // reconciliation. This also prevents a slow NAS transaction from making a
+  // freshly started GUI look dead while DNS is already healthy.
+  const initialFamilyTimer = setTimeout(poll, 1000);
+  initialFamilyTimer.unref();
   const live = createLiveMiddleware(client);
   const stock = createStockInterface(client, { enabled: pihole.controlled, url: pihole.url, fetchImpl: pihole.fetchImpl });
   const cookieName = 'sph_session', sessionLife = 8 * 60 * 60 * 1000;
@@ -48,7 +53,7 @@ export function createRuntime({ publicOrigin, password, dataPath, staticDir, pih
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     try {
       const path = new URL(req.url, origin).pathname;
-      if (path === '/healthz' && req.method === 'GET') return json(res, 200, { ok: true, service: 'Super Pi Hole', version: '0.4.2-test' });
+      if (path === '/healthz' && req.method === 'GET') return json(res, 200, { ok: true, service: 'Super Pi Hole', version: appVersion });
       if (req.headers.host !== origin.host || req.headers['sec-fetch-site'] === 'cross-site' || (req.headers.origin && req.headers.origin !== origin.origin)) throw fail(403, 'Use the configured Super Pi Hole address. Cross-origin requests are blocked.');
       if (!['GET', 'HEAD'].includes(req.method) && req.headers.origin !== origin.origin) throw fail(403, 'A same-origin request is required.');
       for (const [key, expires] of sessions) if (expires <= clock()) sessions.delete(key);
@@ -132,7 +137,7 @@ export function createRuntime({ publicOrigin, password, dataPath, staticDir, pih
   server.requestTimeout = 15000;
   server.headersTimeout = 10000;
   server.maxHeadersCount = 50;
-  server.once('close', () => { clearInterval(familyTimer); sessions.clear(); store.close(); lancache.close(); void family.close(); });
+  server.once('close', () => { clearTimeout(initialFamilyTimer); clearInterval(familyTimer); sessions.clear(); store.close(); lancache.close(); void family.close(); });
   return server;
 }
 
@@ -146,7 +151,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   });
   const port = Number(env.PORT ?? 8080);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid PORT.');
-  server.listen(port, env.HOST ?? '127.0.0.1', () => console.log(`Super Pi Hole 0.4.2-test listening on port ${port}; live writes ${env.PIHOLE_WRITE_ENABLED === 'true' ? 'unlocked' : 'locked'}; GUI authentication ${env.SUPER_PIHOLE_AUTH_DISABLED === 'true' ? 'disabled' : 'enabled'}.`));
+  server.listen(port, env.HOST ?? '127.0.0.1', () => console.log(`Super Pi Hole ${appVersion} listening on port ${port}; live writes ${env.PIHOLE_WRITE_ENABLED === 'true' ? 'unlocked' : 'locked'}; GUI authentication ${env.SUPER_PIHOLE_AUTH_DISABLED === 'true' ? 'disabled' : 'enabled'}.`));
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => {
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(1), 10000).unref();

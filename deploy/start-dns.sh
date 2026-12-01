@@ -9,9 +9,24 @@ if [[ -f /etc/pihole/setupVars.conf && ! -f /etc/pihole/pihole.toml ]]; then
   echo 'Migrate v5 to supported Pi-hole v6 first; this release upgrades v6 only.' >&2
   exit 1
 fi
+# Safe first-run defaults for an appliance/container host. TrueNAS already
+# provides NTP on port 123, and busy home networks can briefly exceed dnsmasq's
+# upstream-forwarding default. These values seed only a fresh configuration;
+# they are deliberately not left as forced environment settings.
+fresh_config=false
+if [[ ! -f /etc/pihole/pihole.toml ]]; then
+  fresh_config=true
+fi
 # Apply explicit FTLCONF values and create pihole.toml on a fresh volume.
 set_uid_gid
 ftl_config
+if [[ "$fresh_config" == true ]]; then
+  # Persist appliance-safe defaults without marking them as environment-forced.
+  # This keeps the API free to change them and lets integrations append lines.
+  pihole-FTL --config ntp.ipv4.active false >/dev/null
+  pihole-FTL --config ntp.ipv6.active false >/dev/null
+  pihole-FTL --config misc.dnsmasq_lines '["dns-forward-max=300"]' >/dev/null
+fi
 install_logrotate
 gravityDBfile=$(getFTLConfigValue files.gravity)
 if [[ ! -f "$gravityDBfile" ]]; then
